@@ -1,36 +1,54 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# MoonFrame — YouTube Idea Engine & Studio Release Packager
 
-## Getting Started
+An AI-first creative reference engine and YouTube release packager built for AI film and music studios.
 
-First, run the development server:
+Type a vibe or topic (even as short as `"amv"`) **or** paste any existing YouTube Video/Short URL. **MoonFrame** curates a matching **Reference Playlist** of existing YouTube videos & Shorts (and saves it straight to your connected YouTube channel as an Unlisted playlist via Google OAuth), while simultaneously generating an upload-ready **Release Kit** powered by the Gemini Interactions API.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Core Capabilities
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- **AI Reference Playlist & Live YouTube Save (Primary Workflow)**
+  - **By Topic / Vibe:** Converts a raw topic or brief into targeted YouTube searches, fetches real video & Short metadata (`All`, `Shorts Only`, or `Full Videos`), and curates a reference moodboard.
+  - **By Reference Link ("More Like This"):** Paste any public YouTube Video or Short URL to find matching reference clips without downloading or re-uploading copyrighted media.
+  - **1-Click Save to YouTube:** Connect a Google account via OAuth 2.0 (`https://www.googleapis.com/auth/youtube`) to create an **Unlisted** (or Private/Public) playlist directly on your YouTube channel populated with your selected clips.
+- **YouTube Release Packaging**
+  - **3 Strategic Title Angles** (*High-CTR Hook*, *Cinematic Brand*, *Search Discovery*) with automatic character counts & rationale.
+  - **YouTube Description, Timestamp Chapters, Studio Credits, Pinned Comment, Hashtags & SEO Tags**.
+- **Distribution Kit**
+  - Ready-to-post Discord `#releases` announcement, Shorts/Reels caption, and X launch post.
+- **Stateful Refinements & Shareable Kits**
+  - Iterate conversationally via Gemini's `previous_interaction_id`, export Markdown/JSON, restore from local History, or share via stateless `/share?kit=...` URLs.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Tech Stack
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- **Framework:** Next.js 16 (App Router, TypeScript)
+- **Styling:** Tailwind CSS v4 + Lucide Icons
+- **AI SDK:** `@google/genai` (Interactions API with JSON Schema structured output & automatic fallback across `gemini-4-hydrogen`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemma-4-31b-it`)
+- **YouTube & Auth:** YouTube Data API v3 (`search.list`, `videos.list`, `playlists.insert`, `playlistItems.insert`) + AES-256-GCM signed HTTP-only Google OAuth 2.0 session cookies
 
-## Learn More
+## Run Locally
 
-To learn more about Next.js, take a look at the following resources:
+1. **Install dependencies**
+   ```bash
+   npm install
+   ```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+2. **Configure environment variables**
+   ```bash
+   cp .env.example .env.local
+   ```
+   Fill in:
+   - `GEMINI_API_KEY` (from Google AI Studio)
+   - `YOUTUBE_API_KEY` (from Google Cloud Console with **YouTube Data API v3** enabled)
+   - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `OAUTH_SESSION_SECRET` (for 1-click saving playlists to YouTube; set authorized redirect URI to `http://localhost:3000/api/auth/callback/google`)
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+3. **Start the dev server**
+   ```bash
+   npm run dev
+   ```
+   Open [http://localhost:3000](http://localhost:3000).
 
-## Deploy on Vercel
+## Deploy to Vercel
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Push this repository to GitHub (`.env.local` is gitignored).
+2. Import into [Vercel](https://vercel.com) and add `GEMINI_API_KEY`, `YOUTUBE_API_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `OAUTH_SESSION_SECRET` in **Project Settings → Environment Variables**.
+3. Add `https://<your-vercel-domain>/api/auth/callback/google` to your Google Cloud OAuth Authorized Redirect URIs.
