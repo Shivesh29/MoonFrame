@@ -1,9 +1,15 @@
 import { NextResponse } from "next/server";
 import {
+  checkContentAbuse,
+  checkQuotaWindows,
+  getCachedResponse,
+  getClientIp,
+  setCachedResponse,
+} from "@/lib/abuse-guard";
+import {
   resolveGeminiApiKey,
   runStructuredGemini,
 } from "@/lib/gemini-client";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import type {
   DetectedMusicInfo,
   ReferenceClipFilter,
@@ -108,15 +114,25 @@ Listen closely to the audio/soundtrack in the provided YouTube video (and inspec
 4. Write a concise 1-sentence inferredTopic capturing both the music vibe and visual style.`;
 
 export async function POST(req: Request) {
+  const usingCustomKeys = Boolean(
+    req.headers.get("x-gemini-api-key")?.trim() &&
+      req.headers.get("x-youtube-api-key")?.trim(),
+  );
   const ip = getClientIp(req.headers);
-  const rate = checkRateLimit(`ref-playlist:${ip}`, 12, 60_000);
-  if (!rate.allowed) {
-    return NextResponse.json(
-      {
-        error: `Reference playlist rate limit reached. Try again in ${rate.retryAfterSeconds}s.`,
-      },
-      { status: 429 },
-    );
+
+  if (!usingCustomKeys) {
+    const quota = checkQuotaWindows("playlist", ip);
+    if (!quota.allowed) {
+      return NextResponse.json(
+        { error: quota.reason },
+        {
+          status: quota.status,
+          headers: quota.retryAfterSeconds
+            ? { "Retry-After": String(quota.retryAfterSeconds) }
+            : undefined,
+        },
+      );
+    }
   }
 
   const geminiKey = resolveGeminiApiKey(req);
@@ -167,6 +183,25 @@ export async function POST(req: Request) {
       { error: "Provide a topic/description or paste a YouTube video/Short URL." },
       { status: 400 },
     );
+  }
+
+  const abuse = checkContentAbuse({ topic });
+  if (!abuse.allowed) {
+    return NextResponse.json({ error: abuse.reason }, { status: abuse.status });
+  }
+
+  const cacheKey = [
+    "playlist",
+    topic.toLowerCase(),
+    referenceUrl,
+    clipFilter,
+    matchMode,
+  ];
+  if (!usingCustomKeys) {
+    const cached = getCachedResponse<ReferencePlaylistData>(cacheKey);
+    if (cached) {
+      return NextResponse.json(cached);
+    }
   }
 
   let seedVideo:
@@ -358,6 +393,10 @@ export async function POST(req: Request) {
         : null,
       items,
     };
+
+    if (!usingCustomKeys) {
+      setCachedResponse(cacheKey, response);
+    }
 
     return NextResponse.json(response);
   } catch (err: unknown) {

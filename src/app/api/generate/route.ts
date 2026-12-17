@@ -1,5 +1,12 @@
 import { NextResponse } from "next/server";
 import {
+  checkContentAbuse,
+  checkQuotaWindows,
+  getCachedResponse,
+  getClientIp,
+  setCachedResponse,
+} from "@/lib/abuse-guard";
+import {
   resolveGeminiApiKey,
   runStructuredGemini,
 } from "@/lib/gemini-client";
@@ -8,8 +15,11 @@ import {
   RELEASE_KIT_JSON_SCHEMA,
   STUDIO_SYSTEM_INSTRUCTION,
 } from "@/lib/gemini-schema";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
-import type { GenerateRequestBody, ReleaseKit } from "@/lib/types";
+import type {
+  GenerateRequestBody,
+  GenerateResponseBody,
+  ReleaseKit,
+} from "@/lib/types";
 
 function normalizeKit(raw: ReleaseKit): ReleaseKit {
   return {
@@ -27,18 +37,22 @@ function normalizeKit(raw: ReleaseKit): ReleaseKit {
 }
 
 export async function POST(req: Request) {
+  const usingCustomKey = Boolean(req.headers.get("x-gemini-api-key")?.trim());
   const ip = getClientIp(req.headers);
-  const rate = checkRateLimit(`generate:${ip}`, 15, 60_000);
-  if (!rate.allowed) {
-    return NextResponse.json(
-      {
-        error: `Rate limit reached. Please wait ${rate.retryAfterSeconds}s and try again.`,
-      },
-      {
-        status: 429,
-        headers: { "Retry-After": String(rate.retryAfterSeconds) },
-      },
-    );
+
+  if (!usingCustomKey) {
+    const quota = checkQuotaWindows("generate", ip);
+    if (!quota.allowed) {
+      return NextResponse.json(
+        { error: quota.reason },
+        {
+          status: quota.status,
+          headers: quota.retryAfterSeconds
+            ? { "Retry-After": String(quota.retryAfterSeconds) }
+            : undefined,
+        },
+      );
+    }
   }
 
   const apiKey = resolveGeminiApiKey(req);
@@ -63,10 +77,10 @@ export async function POST(req: Request) {
   if (
     !body.topic ||
     typeof body.topic !== "string" ||
-    body.topic.trim().length < 5
+    body.topic.trim().length < 3
   ) {
     return NextResponse.json(
-      { error: "Please enter a song or film concept (at least 5 characters)." },
+      { error: "Please enter a song or film concept (at least 3 characters)." },
       { status: 400 },
     );
   }
@@ -81,9 +95,37 @@ export async function POST(req: Request) {
     );
   }
 
+  const abuse = checkContentAbuse({
+    topic: body.topic,
+    context: body.context,
+    refinement: body.refinement,
+    credits: body.credits,
+  });
+  if (!abuse.allowed) {
+    return NextResponse.json({ error: abuse.reason }, { status: abuse.status });
+  }
+
   const isRefinement = Boolean(
     body.refinement?.trim() && body.previousInteractionId,
   );
+
+  // Serve repeated identical non-refinement requests (e.g. preset clicks) from short-TTL cache
+  const cacheKey = [
+    "generate",
+    body.format,
+    body.tone,
+    body.topic.trim().toLowerCase(),
+    (body.context ?? "").trim().toLowerCase(),
+    (body.credits ?? "").trim().toLowerCase(),
+    (body.duration ?? "").trim().toLowerCase(),
+  ];
+  if (!isRefinement && !body.refinement?.trim() && !usingCustomKey) {
+    const cached = getCachedResponse<GenerateResponseBody>(cacheKey);
+    if (cached) {
+      return NextResponse.json(cached);
+    }
+  }
+
   const basePrompt = buildGeneratePrompt(body);
 
   try {
@@ -104,20 +146,28 @@ export async function POST(req: Request) {
       schema: RELEASE_KIT_JSON_SCHEMA,
     });
 
-    return NextResponse.json({
+    const payload: GenerateResponseBody = {
       kit: normalizeKit(result.data),
       interactionId: result.interactionId,
       model: result.model,
-    });
+    };
+
+    if (!isRefinement && !body.refinement?.trim() && !usingCustomKey) {
+      setCachedResponse(cacheKey, payload);
+    }
+
+    return NextResponse.json(payload);
   } catch (err: unknown) {
     const message =
       err instanceof Error ? err.message : "Failed to generate release kit.";
     const status =
       message.includes("API_KEY_INVALID") || message.includes("401")
         ? 401
-        : message.includes("429") || message.includes("RESOURCE_EXHAUSTED")
-          ? 429
-          : 502;
+        : message.includes("PROHIBITED_CONTENT") || message.includes("SAFETY")
+          ? 400
+          : message.includes("429") || message.includes("RESOURCE_EXHAUSTED")
+            ? 429
+            : 502;
 
     return NextResponse.json({ error: message }, { status });
   }
