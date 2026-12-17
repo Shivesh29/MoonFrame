@@ -1,11 +1,10 @@
 "use client";
 
-import { AlertCircle, Clock, KeyRound, PlayCircle } from "lucide-react";
+import { AlertCircle, Clock, KeyRound } from "lucide-react";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ApiKeyModal } from "@/components/ApiKeyModal";
 import { BriefForm, type BriefValues } from "@/components/BriefForm";
 import { HistoryDrawer } from "@/components/HistoryDrawer";
-import type { YouTubeSessionState } from "@/components/ReferencePlaylistPanel";
 import { ReleaseKitView } from "@/components/ReleaseKitView";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { FORMAT_OPTIONS, type StudioPreset } from "@/lib/studio-presets";
@@ -63,16 +62,6 @@ const DEFAULT_BRIEF: BriefValues = {
   duration: "",
 };
 
-const DEFAULT_YT_SESSION: YouTubeSessionState = {
-  oauthConfigured: false,
-  youtubeApiConfigured: false,
-  connected: false,
-  channelId: null,
-  channelTitle: null,
-  userName: null,
-  avatarUrl: null,
-};
-
 export default function HomePage() {
   const [brief, setBrief] = useState<BriefValues>(DEFAULT_BRIEF);
   const [kit, setKit] = useState<ReleaseKit | null>(null);
@@ -87,14 +76,8 @@ export default function HomePage() {
   const [isRefining, setIsRefining] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [playlistError, setPlaylistError] = useState<string | null>(null);
-  const [authBanner, setAuthBanner] = useState<{
-    type: "success" | "error";
-    message: string;
-  } | null>(null);
 
   const [serverKeyConfigured, setServerKeyConfigured] = useState(true);
-  const [ytSession, setYtSession] =
-    useState<YouTubeSessionState>(DEFAULT_YT_SESSION);
 
   const apiKey = useSyncExternalStore(
     subscribeStorage,
@@ -126,45 +109,11 @@ export default function HomePage() {
   const [historyOpen, setHistoryOpen] = useState(false);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const ytConnected = params.get("yt_connected");
-    const ytErr = params.get("yt_error");
-    if (ytConnected === "1") {
-      queueMicrotask(() => {
-        setAuthBanner({
-          type: "success",
-          message:
-            "YouTube account connected. You can now save playlists directly to your channel.",
-        });
-      });
-      window.history.replaceState({}, "", "/");
-    } else if (ytErr) {
-      queueMicrotask(() => {
-        setAuthBanner({
-          type: "error",
-          message:
-            ytErr === "oauth_not_configured"
-              ? "Google OAuth is not configured on the server yet."
-              : `Google sign-in returned: ${ytErr}`,
-        });
-      });
-      window.history.replaceState({}, "", "/");
-    }
-
     fetch("/api/health")
       .then((res) => res.json())
       .then((data: { serverKeyConfigured?: boolean }) => {
         if (typeof data.serverKeyConfigured === "boolean") {
           setServerKeyConfigured(data.serverKeyConfigured);
-        }
-      })
-      .catch(() => {});
-
-    fetch("/api/auth/session")
-      .then((res) => res.json())
-      .then((data: YouTubeSessionState) => {
-        if (typeof data.oauthConfigured === "boolean") {
-          setYtSession(data);
         }
       })
       .catch(() => {});
@@ -437,18 +386,6 @@ export default function HomePage() {
     setPlaylistError(null);
   }
 
-  async function handleDisconnectYouTube() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    setYtSession((prev) => ({
-      ...prev,
-      connected: false,
-      channelId: null,
-      channelTitle: null,
-      userName: null,
-      avatarUrl: null,
-    }));
-  }
-
   const keyReady = serverKeyConfigured || Boolean(apiKey);
   const hasWorkspaceResult =
     Boolean(kit) ||
@@ -471,23 +408,6 @@ export default function HomePage() {
           </div>
 
           <div className="flex items-center gap-2">
-            {ytSession.connected ? (
-              <span className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs font-medium text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200">
-                <PlayCircle className="h-3.5 w-3.5 text-red-600 dark:text-red-500" />
-                <span className="hidden sm:inline">
-                  {ytSession.channelTitle || ytSession.userName || "YouTube"}
-                </span>
-              </span>
-            ) : ytSession.oauthConfigured ? (
-              <a
-                href="/api/auth/google"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
-              >
-                <PlayCircle className="h-3.5 w-3.5 text-red-600 dark:text-red-500" />
-                <span className="hidden sm:inline">Connect YouTube</span>
-              </a>
-            ) : null}
-
             <button
               type="button"
               onClick={() => setHistoryOpen(true)}
@@ -524,25 +444,6 @@ export default function HomePage() {
 
       {/* Main Content */}
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:py-8">
-        {authBanner && (
-          <div
-            className={`mb-5 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs ${
-              authBanner.type === "success"
-                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
-                : "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300"
-            }`}
-          >
-            <span>{authBanner.message}</span>
-            <button
-              type="button"
-              onClick={() => setAuthBanner(null)}
-              className="font-semibold opacity-75 hover:opacity-100"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
           {/* Left Column */}
           <div className="lg:col-span-5 xl:col-span-4">
@@ -570,11 +471,9 @@ export default function HomePage() {
                 referencePlaylist={referencePlaylist}
                 isPlaylistLoading={isPlaylistLoading}
                 playlistError={playlistError}
-                ytSession={ytSession}
                 customYoutubeKey={customYoutubeKey}
                 onSaveCustomYoutubeKey={saveCustomYoutubeKey}
                 onRetryPlaylist={() => fetchReferencePlaylist()}
-                onDisconnectYouTube={handleDisconnectYouTube}
                 formatLabel={activeFormatLabel}
                 isRefining={isRefining}
                 onRefine={(instruction) => runStudioGeneration(instruction)}

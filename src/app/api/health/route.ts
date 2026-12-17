@@ -1,5 +1,5 @@
 import { connection, NextResponse } from "next/server";
-import { isOAuthConfigured, resolveYouTubeApiKey } from "@/lib/youtube";
+import { resolveYouTubeApiKey } from "@/lib/youtube";
 
 export async function GET() {
   await connection();
@@ -11,7 +11,6 @@ export async function GET() {
     ok: true,
     serverKeyConfigured,
     youtubeApiConfigured: Boolean(resolveYouTubeApiKey()),
-    oauthConfigured: isOAuthConfigured(),
     models: {
       packaging: "gemini-3.5-flash-lite",
     },

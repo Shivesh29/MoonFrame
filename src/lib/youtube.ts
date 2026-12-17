@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import type { ReferenceClipFilter, ReferenceVideoItem } from "./types";
 
 const YOUTUBE_API_BASE = "https://www.googleapis.com/youtube/v3";
@@ -129,14 +128,9 @@ export function resolveYouTubeApiKey(): string | null {
   );
 }
 
-export interface YouTubeAuth {
-  apiKey?: string | null;
-  accessToken?: string | null;
-}
-
 export async function fetchYouTubeVideosByIds(
   ids: string[],
-  auth: YouTubeAuth,
+  apiKey: string,
 ): Promise<
   Array<ReferenceVideoItem & { description: string; tags: string[] }>
 > {
@@ -144,20 +138,15 @@ export async function fetchYouTubeVideosByIds(
   const params = new URLSearchParams({
     part: "snippet,contentDetails,statistics",
     id: ids.slice(0, 25).join(","),
+    key: apiKey,
   });
-  const headers: Record<string, string> = {};
-  if (auth.apiKey) {
-    params.set("key", auth.apiKey);
-  } else if (auth.accessToken) {
-    headers.Authorization = `Bearer ${auth.accessToken}`;
-  }
 
-  const res = await fetch(`${YOUTUBE_API_BASE}/videos?${params.toString()}`, {
-    headers,
-  });
+  const res = await fetch(`${YOUTUBE_API_BASE}/videos?${params.toString()}`);
   if (!res.ok) {
     const errText = await res.text();
-    throw new Error(`YouTube videos.list failed (${res.status}): ${errText.slice(0, 240)}`);
+    throw new Error(
+      `YouTube videos.list failed (${res.status}): ${errText.slice(0, 240)}`,
+    );
   }
 
   const data = (await res.json()) as { items?: YouTubeVideoApiItem[] };
@@ -167,7 +156,7 @@ export async function fetchYouTubeVideosByIds(
 export async function searchYouTubeVideos(
   query: string,
   clipFilter: ReferenceClipFilter,
-  auth: YouTubeAuth,
+  apiKey: string,
   maxResults = 8,
 ): Promise<string[]> {
   const effectiveQuery =
@@ -181,6 +170,7 @@ export async function searchYouTubeVideos(
     maxResults: String(maxResults),
     q: effectiveQuery,
     safeSearch: "moderate",
+    key: apiKey,
   });
 
   if (clipFilter === "shorts") {
@@ -189,19 +179,12 @@ export async function searchYouTubeVideos(
     params.set("videoDuration", "medium");
   }
 
-  const headers: Record<string, string> = {};
-  if (auth.apiKey) {
-    params.set("key", auth.apiKey);
-  } else if (auth.accessToken) {
-    headers.Authorization = `Bearer ${auth.accessToken}`;
-  }
-
-  const res = await fetch(`${YOUTUBE_API_BASE}/search?${params.toString()}`, {
-    headers,
-  });
+  const res = await fetch(`${YOUTUBE_API_BASE}/search?${params.toString()}`);
   if (!res.ok) {
     const errText = await res.text();
-    throw new Error(`YouTube search.list failed (${res.status}): ${errText.slice(0, 240)}`);
+    throw new Error(
+      `YouTube search.list failed (${res.status}): ${errText.slice(0, 240)}`,
+    );
   }
 
   const data = (await res.json()) as {
@@ -211,104 +194,4 @@ export async function searchYouTubeVideos(
   return (data.items ?? [])
     .map((item) => item.id?.videoId)
     .filter((id): id is string => Boolean(id));
-}
-
-// --- Lightweight Signed Cookie Session for Google OAuth ---
-
-export const YT_SESSION_COOKIE = "moonframe_yt_session";
-export const YT_OAUTH_STATE_COOKIE = "moonframe_yt_oauth_state";
-
-export interface YouTubeOAuthSession {
-  accessToken: string;
-  refreshToken?: string;
-  expiresAt: number;
-  channelId?: string;
-  channelTitle?: string;
-  userName?: string;
-  avatarUrl?: string;
-}
-
-export function isOAuthConfigured(): boolean {
-  return Boolean(
-    process.env.GOOGLE_CLIENT_ID?.trim() &&
-      process.env.GOOGLE_CLIENT_SECRET?.trim(),
-  );
-}
-
-function getEncryptionKey(): Buffer {
-  const secret =
-    process.env.OAUTH_SESSION_SECRET?.trim() ||
-    process.env.GOOGLE_CLIENT_SECRET?.trim() ||
-    "moonframe-dev-fallback-secret-change-in-prod";
-  return crypto.createHash("sha256").update(secret).digest();
-}
-
-export function sealSession(session: YouTubeOAuthSession): string {
-  const iv = crypto.randomBytes(12);
-  const key = getEncryptionKey();
-  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
-  const json = JSON.stringify(session);
-  const encrypted = Buffer.concat([cipher.update(json, "utf8"), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return Buffer.concat([iv, tag, encrypted]).toString("base64url");
-}
-
-export function unsealSession(token: string): YouTubeOAuthSession | null {
-  try {
-    const raw = Buffer.from(token, "base64url");
-    if (raw.length < 28) return null;
-    const iv = raw.subarray(0, 12);
-    const tag = raw.subarray(12, 28);
-    const data = raw.subarray(28);
-    const key = getEncryptionKey();
-    const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
-    decipher.setAuthTag(tag);
-    const decrypted = Buffer.concat([decipher.update(data), decipher.final()]);
-    return JSON.parse(decrypted.toString("utf8")) as YouTubeOAuthSession;
-  } catch {
-    return null;
-  }
-}
-
-export async function refreshGoogleAccessToken(
-  session: YouTubeOAuthSession,
-): Promise<YouTubeOAuthSession> {
-  if (Date.now() < session.expiresAt - 60_000) {
-    return session;
-  }
-
-  if (!session.refreshToken) {
-    return session;
-  }
-
-  const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
-  if (!clientId || !clientSecret) return session;
-
-  const res = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      refresh_token: session.refreshToken,
-      grant_type: "refresh_token",
-    }),
-  });
-
-  if (!res.ok) {
-    return session;
-  }
-
-  const data = (await res.json()) as {
-    access_token?: string;
-    expires_in?: number;
-  };
-  if (!data.access_token) return session;
-
-  return {
-    ...session,
-    accessToken: data.access_token,
-    expiresAt: Date.now() + (data.expires_in ?? 3600) * 1000,
-  };
 }

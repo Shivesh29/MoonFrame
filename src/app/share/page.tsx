@@ -43,19 +43,9 @@ function ShareContent() {
         referencePlaylist={payload.referencePlaylist ?? null}
         isPlaylistLoading={false}
         playlistError={null}
-        ytSession={{
-          oauthConfigured: false,
-          youtubeApiConfigured: false,
-          connected: false,
-          channelId: null,
-          channelTitle: null,
-          userName: null,
-          avatarUrl: null,
-        }}
         customYoutubeKey=""
         onSaveCustomYoutubeKey={() => {}}
         onRetryPlaylist={() => {}}
-        onDisconnectYouTube={() => {}}
         formatLabel={payload.formatLabel}
         isRefining={false}
         onRefine={() => {}}

@@ -12,7 +12,6 @@ import type { ReferencePlaylistData, ReleaseKit } from "@/lib/types";
 import { CopyButton } from "./CopyButton";
 import {
   ReferencePlaylistPanel,
-  type YouTubeSessionState,
 } from "./ReferencePlaylistPanel";
 
 interface ReleaseKitViewProps {
@@ -20,11 +19,9 @@ interface ReleaseKitViewProps {
   referencePlaylist: ReferencePlaylistData | null;
   isPlaylistLoading: boolean;
   playlistError: string | null;
-  ytSession: YouTubeSessionState;
   customYoutubeKey: string;
   onSaveCustomYoutubeKey: (key: string) => void;
   onRetryPlaylist: () => void;
-  onDisconnectYouTube: () => void;
   formatLabel: string;
   isRefining: boolean;
   onRefine: (instruction: string) => void;
@@ -38,11 +35,9 @@ export function ReleaseKitView({
   referencePlaylist,
   isPlaylistLoading,
   playlistError,
-  ytSession,
   customYoutubeKey,
   onSaveCustomYoutubeKey,
   onRetryPlaylist,
-  onDisconnectYouTube,
   formatLabel,
   isRefining,
   onRefine,
@@ -193,11 +188,9 @@ export function ReleaseKitView({
           playlist={referencePlaylist}
           isLoading={isPlaylistLoading}
           error={playlistError}
-          ytSession={ytSession}
           customYoutubeKey={customYoutubeKey}
           onSaveCustomYoutubeKey={onSaveCustomYoutubeKey}
           onRetrySearch={onRetryPlaylist}
-          onDisconnectYouTube={onDisconnectYouTube}
           readOnly={readOnly}
         />
       )}

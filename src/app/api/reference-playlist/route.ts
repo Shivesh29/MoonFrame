@@ -1,4 +1,3 @@
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import {
   resolveGeminiApiKey,
@@ -14,12 +13,8 @@ import type {
 import {
   extractYouTubeVideoId,
   fetchYouTubeVideosByIds,
-  refreshGoogleAccessToken,
   resolveYouTubeApiKey,
   searchYouTubeVideos,
-  unsealSession,
-  YT_SESSION_COOKIE,
-  type YouTubeAuth,
 } from "@/lib/youtube";
 
 const PLAYLIST_CURATION_SCHEMA: Record<string, unknown> = {
@@ -135,32 +130,16 @@ export async function POST(req: Request) {
   const youtubeKey =
     req.headers.get("x-youtube-api-key")?.trim() || resolveYouTubeApiKey();
 
-  let oauthAccessToken: string | null = null;
   if (!youtubeKey) {
-    const cookieStore = await cookies();
-    const rawSession = cookieStore.get(YT_SESSION_COOKIE)?.value;
-    const parsedSession = rawSession ? unsealSession(rawSession) : null;
-    if (parsedSession?.accessToken) {
-      const refreshed = await refreshGoogleAccessToken(parsedSession);
-      oauthAccessToken = refreshed.accessToken;
-    }
-  }
-
-  if (!youtubeKey && !oauthAccessToken) {
     return NextResponse.json(
       {
         error:
-          "Connect your Google/YouTube account (or add YOUTUBE_API_KEY in .env.local) to fetch live matching videos & Shorts.",
+          "YouTube Data API key is not configured on the server yet. Add YOUTUBE_API_KEY to fetch matching videos & Shorts.",
         code: "MISSING_YOUTUBE_KEY",
       },
       { status: 503 },
     );
   }
-
-  const ytAuth: YouTubeAuth = {
-    apiKey: youtubeKey,
-    accessToken: oauthAccessToken,
-  };
 
   let body: {
     topic?: string;
@@ -207,7 +186,7 @@ export async function POST(req: Request) {
     }
 
     try {
-      const fetched = await fetchYouTubeVideosByIds([seedId], ytAuth);
+      const fetched = await fetchYouTubeVideosByIds([seedId], youtubeKey);
       seedVideo = fetched[0] ?? null;
       if (!seedVideo) {
         return NextResponse.json(
@@ -316,7 +295,7 @@ export async function POST(req: Request) {
 
     const queries = curatedData.searchQueries.slice(0, 2);
     const idBatches = await Promise.all(
-      queries.map((q) => searchYouTubeVideos(q, clipFilter, ytAuth, 6)),
+      queries.map((q) => searchYouTubeVideos(q, clipFilter, youtubeKey, 6)),
     );
 
     const uniqueIds: string[] = [];
@@ -332,7 +311,7 @@ export async function POST(req: Request) {
 
     const enriched = await fetchYouTubeVideosByIds(
       uniqueIds.slice(0, 12),
-      ytAuth,
+      youtubeKey,
     );
 
     const filtered = enriched.filter((item) => {

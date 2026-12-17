@@ -2,12 +2,10 @@
 
 import {
   AlertTriangle,
-  Check,
   CheckSquare,
   ExternalLink,
   ListVideo,
   Loader2,
-  LogOut,
   Music,
   Play,
   Square,
@@ -16,25 +14,13 @@ import { useState } from "react";
 import type { ReferencePlaylistData } from "@/lib/types";
 import { CopyButton } from "./CopyButton";
 
-export interface YouTubeSessionState {
-  oauthConfigured: boolean;
-  youtubeApiConfigured: boolean;
-  connected: boolean;
-  channelId: string | null;
-  channelTitle: string | null;
-  userName: string | null;
-  avatarUrl: string | null;
-}
-
 interface ReferencePlaylistPanelProps {
   playlist: ReferencePlaylistData | null;
   isLoading: boolean;
   error: string | null;
-  ytSession: YouTubeSessionState;
   customYoutubeKey: string;
   onSaveCustomYoutubeKey: (key: string) => void;
   onRetrySearch: () => void;
-  onDisconnectYouTube: () => void;
   readOnly?: boolean;
 }
 
@@ -49,24 +35,12 @@ export function ReferencePlaylistPanel({
   playlist,
   isLoading,
   error,
-  ytSession,
   customYoutubeKey,
   onSaveCustomYoutubeKey,
   onRetrySearch,
-  onDisconnectYouTube,
   readOnly = false,
 }: ReferencePlaylistPanelProps) {
   const [deselectedIds, setDeselectedIds] = useState<Set<string>>(new Set());
-  const [privacyStatus, setPrivacyStatus] = useState<
-    "unlisted" | "private" | "public"
-  >("unlisted");
-  const [savingToYouTube, setSavingToYouTube] = useState(false);
-  const [savedResult, setSavedResult] = useState<{
-    playlistUrl: string;
-    addedCount: number;
-    privacyStatus: string;
-  } | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
   const [ytKeyDraft, setYtKeyDraft] = useState(customYoutubeKey);
 
   const items = playlist?.items ?? [];
@@ -88,45 +62,6 @@ export function ReferencePlaylistPanel({
       }
       return next;
     });
-  }
-
-  async function handleSavePlaylist() {
-    if (!playlist || selectedIds.length === 0) return;
-    setSaveError(null);
-    setSavedResult(null);
-    setSavingToYouTube(true);
-
-    try {
-      const res = await fetch("/api/youtube/playlist", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: playlist.playlistTitle,
-          description: playlist.playlistDescription,
-          privacyStatus,
-          videoIds: selectedIds,
-        }),
-      });
-      const data = (await res.json()) as {
-        playlistUrl?: string;
-        addedCount?: number;
-        privacyStatus?: string;
-        error?: string;
-      };
-      if (!res.ok || !data.playlistUrl) {
-        setSaveError(data.error || "Could not create YouTube playlist.");
-      } else {
-        setSavedResult({
-          playlistUrl: data.playlistUrl,
-          addedCount: data.addedCount ?? selectedIds.length,
-          privacyStatus: data.privacyStatus ?? privacyStatus,
-        });
-      }
-    } catch {
-      setSaveError("Network error while saving playlist to YouTube.");
-    } finally {
-      setSavingToYouTube(false);
-    }
   }
 
   if (isLoading) {
@@ -202,19 +137,9 @@ export function ReferencePlaylistPanel({
       <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900/70">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                Curated Playlist ({selectedIds.length} selected)
-              </span>
-              {ytSession.connected && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                  <Check className="h-3 w-3" />
-                  <span>
-                    {ytSession.channelTitle || ytSession.userName || "Connected"}
-                  </span>
-                </span>
-              )}
-            </div>
+            <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+              Curated Playlist ({selectedIds.length} selected)
+            </span>
             <h3 className="mt-1 text-base font-semibold text-zinc-900 dark:text-white">
               {playlist.playlistTitle}
             </h3>
@@ -223,75 +148,17 @@ export function ReferencePlaylistPanel({
             </p>
           </div>
 
-          {!readOnly && (
-            <div className="flex flex-wrap items-center gap-2">
-              {instantPlaylistUrl && (
-                <a
-                  href={instantPlaylistUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700"
-                >
-                  <Play className="h-3.5 w-3.5 fill-current" />
-                  <span>Open Playlist on YouTube ({selectedIds.length})</span>
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              )}
-
-              {ytSession.connected ? (
-                <>
-                  <select
-                    value={privacyStatus}
-                    onChange={(e) =>
-                      setPrivacyStatus(
-                        e.target.value as "unlisted" | "private" | "public",
-                      )
-                    }
-                    className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-medium text-zinc-800 focus:outline-none dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200"
-                    aria-label="Playlist visibility"
-                  >
-                    <option value="unlisted">Unlisted</option>
-                    <option value="private">Private</option>
-                    <option value="public">Public</option>
-                  </select>
-
-                  <button
-                    type="button"
-                    disabled={savingToYouTube || selectedIds.length === 0}
-                    onClick={handleSavePlaylist}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-semibold text-zinc-800 transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
-                  >
-                    {savingToYouTube ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        <span>Saving...</span>
-                      </>
-                    ) : (
-                      <>
-                        <ListVideo className="h-3.5 w-3.5" />
-                        <span>Save to Channel</span>
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={onDisconnectYouTube}
-                    title="Disconnect YouTube account"
-                    className="rounded-xl border border-zinc-200 p-2 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white"
-                  >
-                    <LogOut className="h-3.5 w-3.5" />
-                  </button>
-                </>
-              ) : ytSession.oauthConfigured ? (
-                <a
-                  href="/api/auth/google"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-800"
-                >
-                  <span>Connect Google to Save</span>
-                </a>
-              ) : null}
-            </div>
+          {!readOnly && instantPlaylistUrl && (
+            <a
+              href={instantPlaylistUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700"
+            >
+              <Play className="h-3.5 w-3.5 fill-current" />
+              <span>Open Playlist on YouTube ({selectedIds.length})</span>
+              <ExternalLink className="h-3 w-3" />
+            </a>
           )}
         </div>
 
@@ -310,31 +177,6 @@ export function ReferencePlaylistPanel({
             </a>
             <CopyButton text={instantPlaylistUrl} label="Copy Link" />
           </div>
-        )}
-
-        {savedResult && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-800 dark:text-emerald-300">
-            <span>
-              Saved <strong>{savedResult.addedCount}</strong> videos into a{" "}
-              <strong>{savedResult.privacyStatus}</strong> playlist on your
-              channel.
-            </span>
-            <a
-              href={savedResult.playlistUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 font-semibold underline underline-offset-2"
-            >
-              <span>Open Saved Playlist</span>
-              <ExternalLink className="h-3 w-3" />
-            </a>
-          </div>
-        )}
-
-        {saveError && (
-          <p className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2 text-xs text-red-700 dark:text-red-300">
-            {saveError}
-          </p>
         )}
       </section>
 
